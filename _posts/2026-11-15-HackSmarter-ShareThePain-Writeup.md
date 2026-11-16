@@ -1,9 +1,9 @@
 ---
 layout: post
 title: "[Room Name] Writeup"
-date: YYYY-MM-DD
-categories: [TryHackMe]
-tags: [writeup]
+date: 2026-11-16
+categories: [HackSmarter]
+tags: [writeup, AD]
 ---
 
 Technical overview for the [Room Name] HackSmarter room. Room here: [room url]
