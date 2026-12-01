@@ -1,7 +1,7 @@
 ---
 layout: post
 title: "[Room Name] Writeup"
-date: YYYY-MM-DD
+date: 2026-11-16
 categories: [TryHackMe]
 tags: [writeup]
 ---
