@@ -9,9 +9,7 @@
   'use strict';
 
   var CFG = {
-    selector: 'img[alt="Charlie Kruger"]',
-    fallbackLeft: 35,
-    fallbackTop: 29,
+    selector: '#eye-slot',
     size: 216,
     cursorBox: true,
   };
@@ -29,16 +27,14 @@
     pre.style.cssText =
       'display:block;margin:0;padding:2px;overflow:hidden;line-height:1.05;' +
       'width:' + CFG.size + 'px;height:' + CFG.size + 'px;' +
-      'background:#000;color:#FF0;box-sizing:border-box;cursor:default;';
+      'background:#000;color:#FF0;box-sizing:border-box;cursor:default;font-size:5px;';
 
-    var img = document.querySelector(CFG.selector);
-    if (img) {
-      pre.className = img.className;
-      pre.style.maxWidth = 'none';
-      pre.style.flex = 'none';
-      img.parentNode.replaceChild(pre, img);
+    var slot = document.querySelector(CFG.selector);
+    if (slot) {
+      slot.innerHTML = '';
+      slot.appendChild(pre);
     } else {
-      pre.style.cssText += ';position:fixed;z-index:50;left:' + CFG.fallbackLeft + 'px;top:' + CFG.fallbackTop + 'px;';
+      pre.style.cssText += ';position:fixed;z-index:50;left:35px;top:29px;';
       document.body.appendChild(pre);
     }
   }
