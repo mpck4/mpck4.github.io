@@ -3,98 +3,62 @@
  * Drop-in replacement for eye.js: same selector, same cursor box, same defer tag.
  * Swap by commenting one <script> line and uncommenting the other in default.html.
  * inspired by https://aem1k.com/world/black/ by @aemkei
+ *
+ * How it works: every character cell inside the disc is inverse-projected
+ * (orthographic) back to lat/lon, looked up in a 2-degree land bitmask,
+ * and shaded by a fixed light. Each cell is drawn exactly once per frame.
+ * Click the globe to pause/resume the spin.
  */
 (function () {
+  'use strict';
 
   var CFG = {
     selector: '#eye-slot',
-    size: 216,
-    background: '#000',
+    size: 216,              // only used for the fixed-position fallback
+    background: null,       // null = transparent, so the slot's theme bg shows through
     color: [255, 240, 0],   // yellow, matches aem1k palette
+    cols: 40,               // character columns across the canvas
+    radius: 0.46,           // globe radius as a fraction of the canvas
+    tilt: 18,               // degrees the north pole leans toward the viewer
+    speed: 12,              // degrees of spin per second
+    start: -75,             // longitude facing the viewer on load (Americas)
     cursorBox: true,
     fps: 30,
   };
 
+  // land bitmask: 180 x 90 cells (2deg each), row 0 = 90N, col 0 = 180W, LSB-first
+  // generated from Natural Earth 110m land (world-atlas)
+  var MASK_B64 = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOAfAP8HAAAAAAAAAAAAAAAAAAAAAADo//z//wcAAAAAAAACAAAAAAAAAAAAhvvw//8PAPABAAAAwAMAAAAAAAAAwADkw////wEABAAAAABgAAAAAAAAAADAUT8A/v8PAAAAAAwA/j8AuAEAAAAAcBHtDcD/fwAAAAAwAPz/fwMAABCAAQD5w/wD8P8FAAAcAIL7//9//xOAAP/ff0668QD/HwAA+A8At///////v3/w/////x8++B8AAOD/1//7////////jP////+/+AE/gAcAn9f//////////w/w/////wEs4AEAAHz+////////////gL////8HeAAcAADg5///////////9ADgAf7/f4AnAAAAAH78////////H0QAAAiA//8f8AcAAIBB4////////38ADwAQAOD//5//AQAAHAT/////////A3AAAAAA/v//+T8AAGDz//////////8DAQAAAMD/////AwAAsP//////////LwAAAAAA6P///2IAAAD+//////////8CAAAAAAD///8/CAAA4P//////////JwAAAAAA8P///wYAAAD+/unz/////z8AAAAAAAD///8HAAAA/pgPPP//////MQAAAAAA8P//PwAAAMBD9v7n/////wcBAAAAAAD///8AAAAAPkD7f/7///8hEAAAAAAA4P//DwAAAIDhAv/n////f8YAAAAAAAD8//8AAAAA+AdE//////8jDwAAAAAAgP//AwAAAMD/APD/////PxgAAAAAAADw/x8AAAAA/n/v//////8HAAAAAAAAAPwDAgAAAOD////7////fwAAAAAAAACgHyAAAACA//9/f/7///8DAAAAAAAAAPQBAAAAAPj//+cv+P//PwAAAAAAAAAAHjAAAADA/////g/+//8EAAAAAAAAAOBhCAAAAP7//99/4D//AAAAAAAAAAAAPAMEAADA////+Qf84BcAAAAAAAAAAAA/AAAAAPz//58fgAf+QAAAAAAAAAAAAA8AAADg////ewA4gA8EAAAAAAAAAADAAAAAAPz//38BgAP4QQAAAAAAAAAAAAgPAADA////zwAwgAwQAAAAAAAAAAAA9Q8AAPj///8HAAVIAAAAAAAAAAAAAID/AQAA////fwBAAAAQAAAAAAAAAAAA+P8AAGDh//8DAAA0GAAAAAAAAAAAAID/HwAAAPj/HwAAgMIBAAAAAAAAAAAA/P8BAACA//8AAAAYXgAAAAAAAAAAAMD/fwAAAPz/BwAAAOOBAQAAAAAAAAAA/P8/AACA/z8AAABgbtQBAAAAAAAAAOD//w8AAPD/AwAAAAQIeAAAAAAAAAAA/P//AQAA/z8AAACAA4APAQAAAAAAAID//w8AAPD/AwAAAAARsEAAAAAAAAAA+P9/AAAA/j8AAAAAAAAAAAAAAAAAAAD//wcAAPD/QwAAAACAIwAAAAAAAAAA8P9/AAAA/z8EAAAAAD8GIAAAAAAAAAD8/wMAAPD/cQAAAAD4ZwAAAAAAAAAAgP8/AAAA/w8HAAAAgP8HAAAAAAAAAAD4/wMAAOD/MAAAAAD//wEBAAAAAAAAgP8PAAAA/g8DAAAA+P8fAAAAAAAAAAD4PwAAAOB/EAAAAID//wMAAAAAAAAAgP8DAAAA/AMAAAAA+P9/AAAAAAAAAAD8HwAAAMA/AAAAAID//wcAAAAAAAAAwP8BAAAA+AEAAAAA8P9/AAAAAAAAAAD8DwAAAIAPAAAAAAAP/gMAAAAAAAAAwB8AAAAAAAAAAAAAEIAfAAEAAAAAAAD+AwAAAAAAAAAAAAAA8AEgAAAAAAAA4AcAAAAAAAAAAAAAAAAAAAYAAAAAAABeAAAAAAAAAAAAAAAAwAAwAAAAAAAAwAMAAAAAAAAAAAAAAAAIgAEAAAAAAAAeAAAAAAAAAAAAAAAAAAAMAAAAAAAA4AEAAAAAAAAAAAAAAAAAAAAAAAAAAAAPAAAAAAAAAAABAAAAAAAAAAAAAAAAcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOAAAAAAAAAAAAAAAAAAAAAAAAAAAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMAAAAAAAB4AEDwn/8HAAAAAAAAAAAwAAAAAACA/P/h/////w8AAAAAAAAAwAcAAAD4////z///////PwAAAAAAHALwAACA//////////////8HAADw/y///wMAAP7/////////////HwAA+P///38AAID///////////////8AAPL/////BwAO////////////////DwAA8P////8HEPD//////////////z8AAOD/////////////////////////H/AfwP//////////////////////////////////////////////////////////////////////////////////////';
+  var MASK_W = 180, MASK_H = 90;
+  var MASK = (function () {
+    var s = atob(MASK_B64), out = new Uint8Array(MASK_W * MASK_H);
+    for (var i = 0; i < out.length; i++) out[i] = (s.charCodeAt(i >> 3) >> (i & 7)) & 1;
+    return out;
+  }());
+
+  var LAND_RAMP = '-=+*#%@';   // dim -> bright
+  var SEA_RAMP = '..::';
+
   var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   var touchOnly = window.matchMedia && matchMedia('(hover: none)').matches;
 
-  var canvas, ctx, W, H, dpr;
+  var canvas, ctx, W = 0, H = 0, dpr = 1;
+  var cells = [];              // precomputed per-cell geometry
+  var cw, chh, fontPx;
+  var rot = -CFG.start * Math.PI / 180;   // lon at screen centre = -rot
+  var paused = false, visible = true, lastDraw = 0, lastT = 0;
   var box, bx = -100, by = -100, bs = 1, bts = 1, bTx = -100, bTy = -100, boxShown = false;
   var mono = 'ui-monospace,SFMono-Regular,Menlo,Consolas,monospace';
 
-  // latitude/longitude points for a rough continent outline (WGS-ish)
-  // stored as [lat_deg, lon_deg] pairs, NaN = pen-up
-  var LAND = (function () {
-    // coarse world outline — enough to look like a globe
-    var raw = [
-      // North America west coast
-      [70,-140],[65,-168],[60,-165],[58,-152],[56,-134],[50,-125],[45,-124],[40,-124],[35,-121],[30,-116],[25,-110],[20,-106],[15,-92],[10,-85],[8,-78],
-      NaN,
-      // North America east coast
-      [8,-78],[10,-75],[15,-67],[20,-67],[25,-77],[30,-81],[35,-76],[40,-74],[45,-67],[50,-55],[55,-57],[60,-65],[65,-65],[70,-60],
-      NaN,
-      // South America west
-      [10,-75],[5,-77],[0,-80],[-5,-81],[-10,-76],[-20,-70],[-30,-72],[-40,-74],[-50,-75],[-55,-68],[-55,-64],
-      NaN,
-      // South America east
-      [-55,-64],[-50,-49],[-40,-49],[-30,-50],[-20,-40],[-10,-38],[0,-50],[5,-52],[10,-62],[8,-62],
-      NaN,
-      // Europe west
-      [70,20],[65,15],[60,5],[55,8],[50,0],[45,-2],[40,-9],[37,-9],[36,0],[37,15],
-      NaN,
-      // Europe / Scandinavia
-      [70,20],[68,18],[65,14],[62,5],[58,5],[57,8],[55,10],[54,10],[55,14],[55,18],[57,22],[60,25],[65,26],[68,28],[70,28],[72,25],[70,20],
-      NaN,
-      // Africa west
-      [37,0],[35,0],[30,-5],[25,-15],[20,-17],[15,-17],[10,-15],[5,-5],[0,9],[-5,10],[-10,14],[-20,12],[-30,17],[-35,20],[-35,27],
-      NaN,
-      // Africa east
-      [-35,27],[-30,30],[-20,35],[-10,40],[0,42],[5,42],[10,45],[12,44],[15,42],[20,38],[25,33],[30,33],[35,37],[37,37],[37,0],
-      NaN,
-      // Asia west / Middle East
-      [37,37],[40,36],[45,38],[42,50],[38,56],[25,57],[22,60],[12,45],[10,45],
-      NaN,
-      // Russia / N Asia rough
-      [70,28],[68,32],[65,38],[62,50],[60,60],[58,68],[55,73],[55,83],[55,93],[55,103],[52,108],[50,117],[48,135],[45,135],
-      NaN,
-      // East Asia
-      [45,135],[42,131],[38,122],[35,120],[30,122],[25,120],[22,114],[20,110],[15,108],[10,104],[5,100],[5,103],[1,104],
-      NaN,
-      // Southeast Asia rough
-      [1,104],[5,100],[10,99],[15,100],[20,105],[22,114],
-      NaN,
-      // India
-      [25,68],[22,70],[20,73],[15,74],[10,77],[8,78],[10,80],[12,80],[15,80],[20,87],[22,89],[25,88],[28,85],[30,78],[28,72],[25,68],
-      NaN,
-      // Japan
-      [45,142],[43,144],[40,141],[35,137],[33,131],[34,131],[36,136],[38,141],[40,141],
-      NaN,
-      // Australia
-      [-15,129],[-20,122],[-25,114],[-30,115],[-35,117],[-38,146],[-38,147],[-35,150],[-28,154],[-22,150],[-18,146],[-15,136],[-12,136],[-12,130],[-15,129],
-      NaN,
-      // Greenland rough
-      [83,-35],[80,-18],[76,-20],[72,-25],[70,-24],[68,-52],[66,-54],[68,-58],[72,-56],[76,-63],[80,-52],[83,-35],
-    ];
-    var pts = [];
-    for (var i = 0; i < raw.length; i++) {
-      if (raw[i] === NaN || raw[i] !== raw[i] || !Array.isArray(raw[i])) { // NaN sentinel
-        pts.push(null);
-      } else {
-        pts.push([raw[i][0] * Math.PI / 180, raw[i][1] * Math.PI / 180]);
-      }
-    }
-    return pts;
-  }());
-
   function col(a) {
-    return 'rgba(' + CFG.color[0] + ',' + CFG.color[1] + ',' + CFG.color[2] + ',' + a + ')';
+    return 'rgba(' + CFG.color[0] + ',' + CFG.color[1] + ',' + CFG.color[2] + ',' + a.toFixed(3) + ')';
   }
 
   /* ── mount canvas into the avatar slot ── */
   function mount() {
     canvas = document.createElement('canvas');
     canvas.setAttribute('role', 'img');
-    canvas.setAttribute('aria-label', 'Spinning ASCII globe');
+    canvas.setAttribute('aria-label', 'Spinning ASCII globe. Click to pause.');
     canvas.style.display = 'block';
     if (CFG.background) canvas.style.background = CFG.background;
 
@@ -102,10 +66,9 @@
     if (slot) {
       var existing = slot.querySelector('img');
       if (existing) existing.remove();
-      canvas.style.width = CFG.size + 'px';
-      canvas.style.height = CFG.size + 'px';
-      canvas.style.maxWidth = 'none';
-      canvas.style.flex = 'none';
+      // let the slot's CSS decide the size (.avatar--eye canvas {width:100%;height:100%})
+      canvas.style.width = '100%';
+      canvas.style.height = '100%';
       slot.appendChild(canvas);
     } else {
       canvas.style.cssText =
@@ -115,17 +78,67 @@
 
     ctx = canvas.getContext('2d');
     fit();
-    window.addEventListener('resize', fit);
+
+    if (window.ResizeObserver) new ResizeObserver(fit).observe(canvas);
+    else window.addEventListener('resize', fit);
+
+    if (window.IntersectionObserver) {
+      new IntersectionObserver(function (e) { visible = e[0].isIntersecting; }).observe(canvas);
+    }
+
+    canvas.addEventListener('click', function () { paused = !paused; });
   }
 
   function fit() {
-    dpr = window.devicePixelRatio || 1;
     var r = canvas.getBoundingClientRect();
-    W = Math.max(40, r.width);
-    H = Math.max(40, r.height);
+    var nw = Math.max(40, r.width), nh = Math.max(40, r.height);
+    var ndpr = window.devicePixelRatio || 1;
+    if (nw === W && nh === H && ndpr === dpr && cells.length) return;
+    W = nw; H = nh; dpr = ndpr;
     canvas.width = Math.round(W * dpr);
     canvas.height = Math.round(H * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    buildCells();
+    lastDraw = 0;            // force a redraw at the new size
+  }
+
+  /* precompute everything that doesn't change while spinning */
+  function buildCells() {
+    cw = W / CFG.cols;
+    fontPx = cw / 0.6;       // monospace glyphs are ~0.6em wide
+    chh = fontPx;
+    var rows = Math.floor(H / chh);
+    var offY = (H - rows * chh) / 2;
+    var R = Math.min(W, H) * CFG.radius;
+    var cx = W / 2, cy = H / 2;
+    var tilt = CFG.tilt * Math.PI / 180, ct = Math.cos(tilt), st = Math.sin(tilt);
+    // light from upper-left, slightly in front
+    var lx = -0.5, ly = 0.55, lz = 0.67, ll = Math.sqrt(lx * lx + ly * ly + lz * lz);
+    lx /= ll; ly /= ll; lz /= ll;
+
+    cells = [];
+    for (var r = 0; r < rows; r++) {
+      for (var c = 0; c < CFG.cols; c++) {
+        var px = (c + 0.5) * cw, py = offY + (r + 0.5) * chh;
+        var u = (px - cx) / R, v = -(py - cy) / R;
+        var d = u * u + v * v;
+        if (d > 1) continue;
+        var z = Math.sqrt(1 - d);
+        // undo the axial tilt (rotation about the screen x-axis)
+        var wy = v * ct + z * st;
+        var wz = -v * st + z * ct;
+        var lat = Math.asin(Math.max(-1, Math.min(1, wy)));
+        var row = Math.min(MASK_H - 1, Math.max(0, Math.floor((90 - lat * 180 / Math.PI) / 2)));
+        var shade = 0.3 + 0.7 * Math.max(0, u * lx + v * ly + z * lz);   // ambient + diffuse
+        cells.push({
+          x: px, y: py,
+          lon0: Math.atan2(u, wz),  // longitude before spin is applied
+          row: row,
+          shade: shade,
+          rim: d > 0.86,
+        });
+      }
+    }
   }
 
   /* ── cursor box (identical to eye.js) ── */
@@ -146,7 +159,7 @@
       bTx = e.clientX; bTy = e.clientY;
       if (!boxShown) { bx = bTx; by = bTy; box.style.opacity = '1'; boxShown = true; }
       var t = e.target;
-      bts = t && t.closest && t.closest('a,button,[role="button"],input,select,textarea,summary,label') ? 1.7 : 1;
+      bts = t && t.closest && t.closest('a,button,[role="button"],input,select,textarea,summary,label,canvas') ? 1.7 : 1;
     }, { passive: true });
   }
 
@@ -160,116 +173,55 @@
   }
 
   /* ── globe drawing ── */
-  var cw = 6, chh = 9;  // char cell size
+  var TAU = Math.PI * 2;
 
-  function projectPoint(lat, lon, rot) {
-    // rotate around Y axis (spin)
-    var x3 = Math.cos(lat) * Math.cos(lon + rot);
-    var y3 = Math.sin(lat);
-    var z3 = Math.cos(lat) * Math.sin(lon + rot);
-    // orthographic projection
-    var cols = Math.floor(W / cw);
-    var rows = Math.floor(H / chh);
-    var rx = cols * 0.42, ry = rows * 0.42;
-    var cx = cols / 2, cy = rows / 2;
-    // only show front hemisphere
-    if (z3 < 0) return null;
-    return [cx + x3 * rx, cy - y3 * ry, z3];
+  function drawGlobe() {
+    ctx.clearRect(0, 0, W, H);
+    ctx.font = fontPx.toFixed(2) + 'px ' + mono;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    for (var i = 0; i < cells.length; i++) {
+      var k = cells[i];
+      var lon = k.lon0 - rot;
+      lon -= TAU * Math.floor((lon + Math.PI) / TAU);       // wrap to [-PI, PI)
+      var mc = Math.floor((lon * 180 / Math.PI + 180) / 2);
+      if (mc >= MASK_W) mc = MASK_W - 1;
+      var land = MASK[k.row * MASK_W + mc];
+
+      var ch, a;
+      if (land) {
+        var li = Math.min(LAND_RAMP.length - 1, Math.floor(k.shade * LAND_RAMP.length));
+        ch = LAND_RAMP.charAt(li);
+        a = 0.4 + 0.6 * k.shade;
+      } else {
+        ch = SEA_RAMP.charAt(Math.min(SEA_RAMP.length - 1, Math.floor(k.shade * SEA_RAMP.length)));
+        a = k.rim ? 0.3 : 0.06 + 0.2 * k.shade;
+      }
+      ctx.fillStyle = col(a);
+      ctx.fillText(ch, k.x, k.y);
+    }
   }
 
-  function draw(t) {
-    var rot = (reduce ? 0 : t * 0.0004);
-    var cols = Math.floor(W / cw);
-    var rows = Math.floor(H / chh);
-    var rx = cols * 0.42, ry = rows * 0.42;
-    var cx = cols / 2, cy = rows / 2;
+  function loop(t) {
+    var dt = lastT ? Math.min(100, t - lastT) : 0;
+    lastT = t;
+    var spinning = !reduce && !paused && visible && !document.hidden;
+    if (spinning) rot += (CFG.speed * Math.PI / 180) * dt / 1000;
 
-    ctx.clearRect(0, 0, W, H);
-    ctx.textBaseline = 'top';
-    ctx.font = '8px ' + mono;
-
-    // draw globe outline (circle of dots)
-    var circleSteps = 180;
-    for (var a = 0; a < circleSteps; a++) {
-      var angle = (a / circleSteps) * Math.PI * 2;
-      var gx = cx + Math.cos(angle) * rx;
-      var gy = cy + Math.sin(angle) * ry;
-      ctx.fillStyle = col(0.35);
-      ctx.fillText('.', gx * cw, gy * chh);
-    }
-
-    // draw latitude grid lines (every 30deg)
-    for (var latDeg = -60; latDeg <= 60; latDeg += 30) {
-      var lat = latDeg * Math.PI / 180;
-      for (var lonDeg = -180; lonDeg < 180; lonDeg += 4) {
-        var lon = lonDeg * Math.PI / 180;
-        var p = projectPoint(lat, lon, rot);
-        if (!p) continue;
-        var gx2 = Math.round(p[0]);
-        var gy2 = Math.round(p[1]);
-        if (gx2 < 0 || gx2 >= cols || gy2 < 0 || gy2 >= rows) continue;
-        ctx.fillStyle = col(0.15);
-        ctx.fillText('+', gx2 * cw, gy2 * chh);
-      }
-    }
-
-    // draw longitude grid lines (every 30deg)
-    for (var lonDeg2 = -180; lonDeg2 < 180; lonDeg2 += 30) {
-      var lon2 = lonDeg2 * Math.PI / 180;
-      for (var latDeg2 = -90; latDeg2 <= 90; latDeg2 += 3) {
-        var lat2 = latDeg2 * Math.PI / 180;
-        var p2 = projectPoint(lat2, lon2, rot);
-        if (!p2) continue;
-        var gx3 = Math.round(p2[0]);
-        var gy3 = Math.round(p2[1]);
-        if (gx3 < 0 || gx3 >= cols || gy3 < 0 || gy3 >= rows) continue;
-        ctx.fillStyle = col(0.15);
-        ctx.fillText('+', gx3 * cw, gy3 * chh);
-      }
-    }
-
-    // draw continents
-    var penDown = false, prevGx = 0, prevGy = 0;
-    for (var i = 0; i < LAND.length; i++) {
-      var pt = LAND[i];
-      if (!pt) { penDown = false; continue; }
-      var p3 = projectPoint(pt[0], pt[1], rot);
-      if (!p3) { penDown = false; continue; }
-      var gx4 = Math.round(p3[0]);
-      var gy4 = Math.round(p3[1]);
-      if (gx4 < 0 || gx4 >= cols || gy4 < 0 || gy4 >= rows) { penDown = false; continue; }
-
-      var bright = 0.5 + p3[2] * 0.5;  // brighter on the near side
-      ctx.fillStyle = col(bright);
-
-      if (penDown) {
-        // fill in gaps between points with interpolated chars
-        var dx = gx4 - prevGx, dy = gy4 - prevGy;
-        var steps = Math.max(Math.abs(dx), Math.abs(dy));
-        for (var s = 0; s <= steps; s++) {
-          var ix = Math.round(prevGx + dx * s / Math.max(steps, 1));
-          var iy = Math.round(prevGy + dy * s / Math.max(steps, 1));
-          if (ix >= 0 && ix < cols && iy >= 0 && iy < rows) {
-            ctx.fillText('#', ix * cw, iy * chh);
-          }
-        }
-      } else {
-        ctx.fillText('#', gx4 * cw, gy4 * chh);
-      }
-
-      penDown = true;
-      prevGx = gx4;
-      prevGy = gy4;
+    if (visible && (lastDraw === 0 || (spinning && t - lastDraw >= 1000 / CFG.fps))) {
+      drawGlobe();
+      lastDraw = t || 1;
     }
 
     tickBox();
-    requestAnimationFrame(draw);
+    requestAnimationFrame(loop);
   }
 
   function init() {
     mount();
     mountBox();
-    requestAnimationFrame(draw);
+    requestAnimationFrame(loop);
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
