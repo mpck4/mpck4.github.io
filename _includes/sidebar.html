@@ -1,7 +1,7 @@
 <aside class="sidebar">
   <div class="avatar-wrap">
     <div class="avatar avatar--eye" id="eye-slot">
-      {% if site.author.avatar %}<img src="{{ site.author.avatar | relative_url }}" alt="{{ site.author.name }}">{% else %}IMG{% endif %}
+      {% if site.author.avatar and site.author.avatar != "" %}<img src="{{ site.author.avatar | relative_url }}" alt="{{ site.author.name }}">{% endif %}
     </div>
     <div class="ident">
       <a href="{{ '/' | relative_url }}" class="name" style="display:block">{{ site.author.name }}</a>
