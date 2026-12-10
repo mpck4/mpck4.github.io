@@ -6,7 +6,6 @@
  * Original: https://aem1k.com/world/black/ by @aemkei
  */
 (function () {
-  'use strict';
 
   var CFG = {
     selector: '#eye-slot',
@@ -72,28 +71,30 @@
     box.style.transform = 'translate3d(' + (bx - 9) + 'px,' + (by - 9) + 'px,0) scale(' + bs.toFixed(3) + ')';
   }
 
-  /* ── aem1k world core — original loop, verbatim ── */
-  var f = function () {
-    var p = "";
-    with (Math) for (var y in n = `4zw2/*  ,.oq#+     ,._, */4l6k4e3t4jnt4qj24xh2
-42kty24wrt413n2 WRLD/* =<,m#F^    A W###q. */!43n9h243pdxt41csb
-43iyb6k43pk7243nmr2/* #K       q##H######Am */`.split(4)) {
-      for (var c of parseInt(n[y], /* dP      cpq#q##########b,*/ +36) + (e = x = r = []))
-        for (r = !r, i = c * 20; /* aem1k.com */ i--;)
-          x -= .05, cos(o = new Date / 1e3 - x / Math.PI) > 0 && (e[32 * sin(o) * sin(.36 + y / 7) + 64 | 0] = -~r);
-      for (x = !42; x < 128;)
-        p += "XX +#"[e[x++] + e[x++]] || "";
-      p += "\n";
-    }
-    pre.textContent = p;
-    tickBox();
-    if (!reduce) setTimeout(f, 9);
-  };
+  /* ── aem1k world core ── */
+  // must run outside strict mode — uses `with(Math)` and implicit globals
+  var f = new Function('pre', 'tickBox', 'reduce', [
+    'var p="",n,e,x,r,i,o,c,y;',
+    'n=`4zw2/*  ,.oq#+     ,._, */4l6k4e3t4jnt4qj24xh2\n',
+    '42kty24wrt413n2 WRLD/* =<,m#F^    A W###q. */!43n9h243pdxt41csb\n',
+    '43iyb6k43pk7243nmr2/* #K       q##H######Am */`.split(4);',
+    'with(Math)for(y in n){',
+    '  for(c of parseInt(n[y],36)+(e=x=r=[])) for(r=!r,i=c*20;i--;)',
+    '    x-=.05,cos(o=new Date/1e3-x/PI)>0&&(e[32*sin(o)*sin(.36+y/7)+64|0]=-~r);',
+    '  for(x=!42;x<128;) p+="XX +#"[e[x++]+e[x++]]||"";',
+    '  p+="\\n";',
+    '}',
+    'pre.textContent=p;',
+    'tickBox();',
+    'if(!reduce)setTimeout(function(){f(pre,tickBox,reduce);},9);',
+  ].join(''));
+
+  function tick() { f(pre, tickBox, reduce); }
 
   function init() {
     mount();
     mountBox();
-    f();
+    tick();
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
