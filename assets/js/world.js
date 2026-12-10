@@ -31,7 +31,9 @@
 
     var slot = document.querySelector(CFG.selector);
     if (slot) {
-      slot.innerHTML = '';
+      // remove any broken img (avatar: "" renders a blank <img> via Liquid)
+      var existing = slot.querySelector('img');
+      if (existing) existing.remove();
       slot.appendChild(pre);
     } else {
       pre.style.cssText += ';position:fixed;z-index:50;left:35px;top:29px;';
